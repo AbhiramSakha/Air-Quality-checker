@@ -1,21 +1,85 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-    <title>Signup - Air Quality System</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#070b16">
+    <title>Sign up · Air Quality Intelligence</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-<div class="container">
-    <h2>Sign Up</h2>
-    <form method="post">
-        <input type="text" name="username" placeholder="Username" required><br>
-        <input type="password" name="password" placeholder="Password" required><br>
-        <button type="submit">Sign Up</button>
-    </form>
-    {% if message %}
-    <p class="error">{{ message }}</p>
-    {% endif %}
-    <p>Already have an account? <a href="{{ url_for('login') }}">Login</a></p>
+<div class="orbs"><span></span><span></span><span></span></div>
+<div class="auth">
+    <section class="auth-art">
+        <div class="brand"><span class="logo"></span> AirIQ <em>Intelligence</em></div>
+        <h1>Your personal <span>air quality</span> command center</h1>
+        <p>Create a free account to follow the cities you care about and get insights powered by your own stored history.</p>
+        <ul class="feat">
+            <li>Real-time AQI and pollutant breakdown</li>
+            <li>3-day forecast and historical trends</li>
+            <li>Machine-learning predictions you can verify</li>
+        </ul>
+    </section>
+
+    <section class="auth-panel">
+        <div class="glass auth-card">
+            <a class="back" href="{{ url_for('index') }}">← Back to dashboard</a>
+            <h2>Create your account</h2>
+            <p class="lead">It takes less than a minute.</p>
+            {% if message %}<div class="alert" role="alert">{{ message }}</div>{% endif %}
+            <form method="post" id="form">
+                <div class="field">
+                    <label for="username">Username</label>
+                    <input id="username" type="text" name="username" placeholder="At least 3 characters" minlength="3" maxlength="64" autocomplete="username" required autofocus>
+                </div>
+                <div class="field">
+                    <label for="password">Password</label>
+                    <input id="password" type="password" name="password" placeholder="At least 8 characters" minlength="8" autocomplete="new-password" required>
+                    <button type="button" class="toggle" id="toggle">Show</button>
+                    <div class="meter" id="meter"><i></i><i></i><i></i><i></i></div>
+                    <div class="meter-label" id="meterLabel"></div>
+                </div>
+                <button class="btn" type="submit" id="submit">Create account</button>
+            </form>
+            <p class="switch">Already registered? <a href="{{ url_for('login') }}">Log in</a></p>
+        </div>
+    </section>
 </div>
+
+<script>
+const pw = document.getElementById("password"), tg = document.getElementById("toggle");
+const bars = document.querySelectorAll("#meter i"), label = document.getElementById("meterLabel");
+const LEVELS = [["", "transparent"], ["Weak", "#f87171"], ["Fair", "#fbbf24"], ["Good", "#a3e635"], ["Strong", "#34d399"]];
+
+tg.addEventListener("click", () => {
+    const show = pw.type === "password";
+    pw.type = show ? "text" : "password";
+    tg.textContent = show ? "Hide" : "Show";
+});
+
+function score(p) {
+    if (!p) return 0;
+    let s = 0;
+    if (p.length >= 8) s++;
+    if (p.length >= 12) s++;
+    if (/[a-z]/.test(p) && /[A-Z]/.test(p) && /\d/.test(p)) s++;
+    if (/[^A-Za-z0-9]/.test(p)) s++;
+    return Math.max(s, 1);
+}
+
+pw.addEventListener("input", () => {
+    const s = score(pw.value), [text, color] = LEVELS[s];
+    bars.forEach((b, i) => { b.style.background = i < s ? color : ""; });
+    label.textContent = text ? "Password strength: " + text : "";
+});
+
+document.getElementById("form").addEventListener("submit", () => {
+    const b = document.getElementById("submit");
+    b.disabled = true; b.textContent = "Creating account…";
+});
+</script>
 </body>
 </html>

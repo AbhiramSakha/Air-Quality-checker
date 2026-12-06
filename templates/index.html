@@ -2,39 +2,420 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Air Quality Checker</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>AirView · Air Quality Dashboard</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8/hammer.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 </head>
 <body>
-
-    <div class="rain">
-        {% for i in range(60) %}
-            <div class="drop" style="left: {{ (i * 2) % 100 }}vw; animation-delay: {{ i * 0.2 }}s;"></div>
-        {% endfor %}
+<header class="bar"><div class="bar-in">
+    <div class="brand">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h11a3 3 0 1 0-3-3M3 12h16a3 3 0 1 1-3 3M3 16h7a2 2 0 1 1-2 2"/></svg>
+        AirView
     </div>
-
-    <div class="container">
-        <h1>Air Quality Checker</h1>
-        <form method="POST" action="/">
-            <label for="pm25">PM2.5 (µg/m³):</label>
-            <input type="number" step="0.01" name="pm25" required>
-
-            <label for="co">CO (mg/m³):</label>
-            <input type="number" step="0.01" name="co" required>
-
-            <label for="no2">NO₂ (µg/m³):</label>
-            <input type="number" step="0.01" name="no2" required>
-
-            <label for="humidity">Humidity (%):</label>
-            <input type="number" step="0.01" name="humidity" required>
-
-            <input type="submit" value="Check Air Quality">
-        </form>
-
-        {% if prediction %}
-            <h2>Air Quality: {{ prediction }}</h2>
+    <div class="live"><b><i></i>LIVE</b><span id="countdown">Search a city to begin</span></div>
+    <nav>
+        {% if current_user.is_authenticated %}
+            <div class="chip"><b>{{ current_user.username[0]|upper }}</b><span>{{ current_user.username }}</span></div>
+            <a class="cta sm go" href="{{ url_for('logout') }}">Logout</a>
+        {% else %}
+            <a class="cta ghost sm" href="{{ url_for('signup') }}">Sign up</a>
+            <a class="cta sm go" href="{{ url_for('login') }}">Login</a>
         {% endif %}
-    </div>
+    </nav>
+</div></header>
 
+<main class="wrap">
+    <div class="title-row">
+        <div>
+            <h1>Air Quality Dashboard</h1>
+            <p class="tag">“Where Every Breath Counts”</p>
+        </div>
+        <div class="where"><div id="loc">Location: –</div><div id="clock">Time: –</div></div>
+    </div>
+    <div class="banner info" id="status" role="status" hidden></div>
+    <div class="banner" id="error" role="alert" hidden></div>
+
+    <div class="grid">
+        <section class="card gcard c4">
+            <div class="aqi-num" id="aqiVal">–</div>
+            <div class="aqi-cat" id="aqiCat">Category: –</div>
+            <svg id="gauge" viewBox="0 0 300 165" aria-hidden="true"></svg>
+            <p class="advice" id="advice">Search a city to see live air quality.</p>
+            <div class="meta" id="meta"></div>
+        </section>
+
+        <section class="card c8">
+            <div class="head">
+                <h2>Cities</h2>
+                <form class="search" id="searchForm" autocomplete="off">
+                    <input id="city" type="text" placeholder="Search a city…" maxlength="80" aria-label="City">
+                    <button class="cta sm" type="submit">Check</button>
+                </form>
+            </div>
+            <div class="mapbox">
+                <div id="map"></div>
+                <div class="seg" id="seg"><button class="on" data-l="street">Map</button><button data-l="sat">Satellite</button></div>
+            </div>
+            <div class="pills" id="recent"></div>
+        </section>
+
+        <section class="card c4">
+            <div class="head">
+                <h2>AQI History</h2>
+                <select class="sel" id="range" aria-label="History range">
+                    <option value="24">Last 24 hours</option>
+                    <option value="72">Last 3 days</option>
+                    <option value="168" selected>Last 7 days</option>
+                    <option value="720">Last 30 days</option>
+                </select>
+            </div>
+            <div class="tools">
+                <button id="zin" title="Zoom in" type="button">+</button>
+                <button id="zout" title="Zoom out" type="button">−</button>
+                <button id="zreset" title="Reset zoom" type="button">⟲</button>
+            </div>
+            <div class="chart-box"><canvas id="hiChart"></canvas></div>
+            <p class="note" id="hiNote">Scroll to zoom, drag to pan.</p>
+        </section>
+
+        <section class="card c8">
+            <div class="head"><h2>Pollutants</h2></div>
+            <div class="ptiles" id="ptiles"></div>
+        </section>
+
+        <section class="card c4">
+            <div class="head"><h2>AQI Forecast</h2><span class="muted">next 3 days</span></div>
+            <div class="chart-box"><canvas id="fcChart"></canvas></div>
+        </section>
+
+        <section class="card c8">
+            <div class="head"><h2>AI Prediction</h2><span class="muted">PM2.5 in 6 hours</span></div>
+            <div class="ml" id="mlWrap" hidden>
+                <div class="ml-main">
+                    <b id="mlVal">–</b><small>µg/m³ PM2.5</small>
+                    <div class="ml-delta" id="mlDelta"></div>
+                    <span class="cat" id="mlCat"></span>
+                </div>
+                <div class="ml-chart"><canvas id="mlChart"></canvas></div>
+                <div class="ml-stats" id="mlStats"></div>
+            </div>
+            <div id="mlBody" class="muted">Search a city to see the prediction.</div>
+        </section>
+    </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+
+const POL = [{k: "co", label: "CO"}, {k: "no2", label: "NO₂"}, {k: "o3", label: "O₃"},
+             {k: "pm10", label: "PM10"}, {k: "pm2_5", label: "PM2.5"}, {k: "so2", label: "SO₂"}];
+const THR = [0, 50, 100, 200, 300, 400, 500];
+const COLORS = ["#22c55e", "#84cc16", "#facc15", "#fb923c", "#ef4444", "#be123c"];
+const NAMES = ["Good", "Satisfactory", "Moderate", "Poor", "Very Poor", "Severe"];
+const band = a => { for (let i = 0; i < 5; i++) if (a <= THR[i + 1]) return i; return 5; };
+const colorFor = a => COLORS[band(a)];
+const gaugePos = a => { const i = band(a); return Math.min(1, (i + (Math.min(a, 500) - THR[i]) / (THR[i + 1] - THR[i])) / 6); };
+const regionName = c => { try { return new Intl.DisplayNames(["en"], {type: "region"}).of(c) || c; } catch (e) { return c; } };
+
+const POLL_SECONDS = 60, EXTRAS_EVERY = 5;
+let city = null, nextAt = 0, fetchedAt = 0, busy = false, ticks = 0, shown = 0, hiSeq = 0, mlSeq = 0;
+const charts = {};
+
+/* ---------- helpers ---------- */
+async function getJSON(url) {
+    const r = await fetch(url);
+    let j = {};
+    try { j = await r.json(); } catch (e) {}
+    if (!r.ok) throw new Error(j.error || "Request failed (" + r.status + ")");
+    return j;
+}
+const fmtTime = iso => new Date(iso).toLocaleString([], {weekday: "short", hour: "numeric", minute: "2-digit"});
+const fmtDay = iso => new Date(iso).toLocaleString([], {day: "numeric", month: "short", hour: "numeric"});
+const ago = ms => { const s = Math.max(0, Math.round((Date.now() - ms) / 1000)); return s < 5 ? "just now" : s < 60 ? s + "s ago" : Math.floor(s / 60) + "m ago"; };
+const showError = m => { $("error").textContent = m; $("error").hidden = !m; };
+const showStatus = m => { $("status").textContent = m; $("status").hidden = !m; };
+const qs = () => "?city=" + encodeURIComponent(city);
+
+/* ---------- gauge + tiles ---------- */
+function buildGauge() {
+    const cx = 150, cy = 150, R = 130, r = 82, gap = 1.6;
+    const pt = (deg, rad) => [cx + rad * Math.cos(deg * Math.PI / 180), cy - rad * Math.sin(deg * Math.PI / 180)];
+    let s = "";
+    COLORS.forEach((c, i) => {
+        const a0 = 180 - i * 30 - gap, a1 = 180 - (i + 1) * 30 + gap;
+        const [x0, y0] = pt(a0, R), [x1, y1] = pt(a1, R), [x2, y2] = pt(a1, r), [x3, y3] = pt(a0, r);
+        s += `<path d="M${x0} ${y0}A${R} ${R} 0 0 1 ${x1} ${y1}L${x2} ${y2}A${r} ${r} 0 0 0 ${x3} ${y3}Z" fill="${c}"/>`;
+    });
+    s += `<g id="needle"><path d="M143 150L150 48L157 150Z"/><circle cx="150" cy="150" r="9"/></g>`;
+    $("gauge").innerHTML = s;
+}
+function buildTiles() {
+    $("ptiles").innerHTML = POL.map(p =>
+        `<div class="ptile" id="p_${p.k}"><div class="ptop"><span class="pname">${p.label}</span>` +
+        `<button class="arrow" type="button" aria-label="Details for ${p.label}">↗</button></div>` +
+        `<div class="pconc">Concentration: <b>–</b> <small>µg/m³</small></div><div class="pextra"></div></div>`).join("");
+    $("ptiles").addEventListener("click", e => {
+        const b = e.target.closest(".arrow");
+        if (b) b.closest(".ptile").classList.toggle("open");
+    });
+}
+function countTo(el, to) {
+    const from = shown, t0 = performance.now();
+    shown = to;
+    (function step(t) {
+        const p = Math.min((t - t0) / 900, 1);
+        el.textContent = Math.round(from + (to - from) * (1 - Math.pow(1 - p, 3)));
+        if (p < 1) requestAnimationFrame(step);
+    })(t0);
+}
+
+/* ---------- map + saved cities ---------- */
+const map = L.map("map").setView([22.5, 79], 5);
+const layers = {
+    street: L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 18, attribution: "© OpenStreetMap contributors"}),
+    sat: L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {maxZoom: 18, attribution: "Tiles © Esri"})
+};
+layers.street.addTo(map);
+const pins = L.layerGroup().addTo(map);
+$("seg").addEventListener("click", e => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    Object.values(layers).forEach(l => map.removeLayer(l));
+    layers[b.dataset.l].addTo(map);
+    $("seg").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
+});
+
+const store = {
+    get() { try { return JSON.parse(localStorage.getItem("aq_cities") || "[]"); } catch (e) { return []; } },
+    set(v) { try { localStorage.setItem("aq_cities", JSON.stringify(v)); } catch (e) {} }
+};
+function renderCities(active) {
+    pins.clearLayers();
+    const list = store.get();
+    list.forEach(c => {
+        const icon = L.divIcon({
+            className: "", iconSize: [40, 40], iconAnchor: [20, 20],
+            html: `<div class="pin ${c.name === active ? "cur" : ""}" style="--c:${colorFor(c.aqi)};color:${band(c.aqi) <= 2 ? "#111" : "#fff"}">${c.aqi}</div>`
+        });
+        L.marker([c.lat, c.lon], {icon}).addTo(pins)
+            .bindTooltip(esc(c.name) + " · AQI " + c.aqi)
+            .on("click", () => search(c.name));
+    });
+    const box = $("recent");
+    box.innerHTML = "";
+    list.forEach(c => {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "pill"; b.textContent = c.name;
+        b.onclick = () => search(c.name);
+        box.appendChild(b);
+    });
+}
+function saveCity(cur) {
+    const list = store.get().filter(c => c.name.toLowerCase() !== cur.city.toLowerCase());
+    list.unshift({name: cur.city, lat: cur.lat, lon: cur.lon, aqi: cur.aqi});
+    store.set(list.slice(0, 8));
+    try { localStorage.setItem("aq_last", cur.city); } catch (e) {}
+    renderCities(cur.city);
+}
+
+/* ---------- current reading ---------- */
+function renderCurrent(cur, initial) {
+    document.body.style.setProperty("--accent", colorFor(cur.aqi));
+    $("loc").textContent = "Location: " + [cur.city, cur.state, regionName(cur.country)].filter(Boolean).join(", ");
+    countTo($("aqiVal"), cur.aqi);
+    $("aqiCat").textContent = "Category: " + cur.category;
+    $("needle").style.transform = "rotate(" + (-90 + gaugePos(cur.aqi) * 180) + "deg)";
+    $("advice").textContent = cur.advice;
+    const dom = POL.find(p => p.k === cur.dominant);
+    $("meta").innerHTML = "Main pollutant: <b>" + esc(dom ? dom.label : cur.dominant) + "</b><br>Measured " +
+        esc(fmtTime(cur.updated)) + " · <span id='fresh'></span>";
+    POL.forEach(p => {
+        const t = $("p_" + p.k), v = cur.components[p.k], s = cur.sub_indices[p.k];
+        t.classList.toggle("dom", p.k === cur.dominant);
+        t.querySelector("b").textContent = v == null ? "–" : v.toFixed(2);
+        t.querySelector(".pextra").textContent = s == null ? "" : "AQI " + s + " · " + NAMES[band(s)];
+    });
+    fetchedAt = Date.now();
+    if (initial) map.flyTo([cur.lat, cur.lon], 9, {duration: 1.4});
+}
+
+/* ---------- charts ---------- */
+const AXIS = {grid: {color: "rgba(255,255,255,.06)"}, ticks: {color: "#94a3b8"}};
+const axisTitle = t => t ? {display: true, text: t, color: "#cbd5e1", font: {weight: "700"}} : {};
+const TOOLTIP = {backgroundColor: "#0f172a", borderColor: "rgba(255,255,255,.1)", borderWidth: 1, padding: 10};
+
+function lineChart(id, labels, data, color, opt = {}) {
+    const ex = charts[id];
+    if (ex) {
+        ex.data.labels = labels; ex.data.datasets[0].data = data; ex.data.datasets[0].borderColor = color;
+        if (ex.resetZoom) ex.resetZoom();
+        ex.update();
+        return;
+    }
+    charts[id] = new Chart($(id), {
+        type: "line",
+        data: {labels, datasets: [{
+            data, borderColor: color, borderWidth: 2.2, tension: 0.3, fill: true, pointRadius: 0, pointHoverRadius: 4,
+            backgroundColor: ctx => {
+                const a = ctx.chart.chartArea;
+                if (!a) return null;
+                const c = ctx.dataset.borderColor, g = ctx.chart.ctx.createLinearGradient(0, a.top, 0, a.bottom);
+                g.addColorStop(0, c + "66"); g.addColorStop(1, c + "08");
+                return g;
+            }
+        }]},
+        options: {
+            responsive: true, maintainAspectRatio: false, interaction: {mode: "index", intersect: false},
+            plugins: {
+                legend: {display: false}, tooltip: TOOLTIP,
+                zoom: opt.zoom ? {zoom: {wheel: {enabled: true}, pinch: {enabled: true}, mode: "x"}, pan: {enabled: true, mode: "x"}} : {}
+            },
+            scales: {
+                x: {grid: {display: false}, ticks: {color: "#94a3b8", maxTicksLimit: 6, maxRotation: 0}, title: axisTitle(opt.xt)},
+                y: {...AXIS, beginAtZero: !!opt.zero, title: axisTitle(opt.yt)}
+            }
+        }
+    });
+}
+const zoomBy = f => { const c = charts.hiChart; if (c && c.zoom) c.zoom(f); };
+$("zin").onclick = () => zoomBy(1.3);
+$("zout").onclick = () => zoomBy(0.77);
+$("zreset").onclick = () => { const c = charts.hiChart; if (c && c.resetZoom) c.resetZoom(); };
+
+async function loadHistory(q) {
+    const my = ++hiSeq;
+    try {
+        const r = await getJSON("/api/history" + q + "&hours=" + $("range").value);
+        if (my !== hiSeq) return;
+        lineChart("hiChart", r.points.map(p => fmtDay(p.ts)), r.points.map(p => p.aqi), "#22c55e", {zoom: true, xt: "Date", yt: "AQI Value", zero: true});
+        $("hiNote").textContent = r.points.length ? "Scroll to zoom, drag to pan." : "No history available for this location.";
+    } catch (e) {
+        if (my === hiSeq) $("hiNote").textContent = "History unavailable: " + e.message;
+    }
+}
+async function loadForecast(q, cur) {
+    try {
+        const fc = await getJSON("/api/forecast" + q);
+        lineChart("fcChart", fc.points.map(p => fmtTime(p.ts)), fc.points.map(p => p.aqi), colorFor(cur.aqi));
+    } catch (e) {}
+}
+
+/* ---------- AI prediction ---------- */
+function drawML(ml) {
+    const r = ml.recent, n = r.length;
+    const labels = r.map(p => fmtTime(p.ts)).concat([fmtTime(ml.target_time)]);
+    const actual = r.map(p => p.pm2_5).concat([null]);
+    const pred = r.map((p, i) => i === n - 1 ? p.pm2_5 : null).concat([ml.predicted_pm2_5]);
+    const ex = charts.mlChart;
+    if (ex) {
+        ex.data.labels = labels; ex.data.datasets[0].data = actual; ex.data.datasets[1].data = pred;
+        ex.update();
+        return;
+    }
+    charts.mlChart = new Chart($("mlChart"), {
+        type: "line",
+        data: {labels, datasets: [
+            {label: "Recent PM2.5", data: actual, borderColor: "#34d399", borderWidth: 2.5, tension: 0.4, pointRadius: 0},
+            {label: "Prediction", data: pred, borderColor: "#fbbf24", borderWidth: 2.5, borderDash: [6, 5], tension: 0,
+             pointRadius: ctx => ctx.dataIndex === ctx.dataset.data.length - 1 ? 5 : 0, pointBackgroundColor: "#fbbf24"}
+        ]},
+        options: {
+            responsive: true, maintainAspectRatio: false, interaction: {mode: "index", intersect: false},
+            plugins: {legend: {display: false}, tooltip: TOOLTIP},
+            scales: {x: {grid: {display: false}, ticks: {color: "#94a3b8", maxTicksLimit: 5, maxRotation: 0}}, y: AXIS}
+        }
+    });
+}
+function renderML(ml) {
+    if (ml.error) {
+        $("mlWrap").hidden = true; $("mlBody").hidden = false; $("mlBody").textContent = ml.error;
+        return;
+    }
+    const m = ml.metrics, delta = ml.predicted_pm2_5 - ml.current_pm2_5, real = ml.method === "model";
+    $("mlBody").hidden = true; $("mlWrap").hidden = false;
+    $("mlVal").textContent = Number(ml.predicted_pm2_5).toFixed(1);
+    const d = $("mlDelta");
+    d.className = "ml-delta " + (delta > 0 ? "up" : "down");
+    d.textContent = (delta > 0 ? "▲ rising " : "▼ falling ") + Math.abs(delta).toFixed(1) + " vs now (" + ml.current_pm2_5 + ")";
+    const c = $("mlCat");
+    c.textContent = ml.predicted_category + " by " + fmtTime(ml.target_time);
+    c.style.setProperty("--accent", ml.color);
+    $("mlStats").innerHTML =
+        `<div class="stat">Model error (MAE)<b>${m.model_mae}</b></div>` +
+        `<div class="stat">Naive baseline<b>${m.baseline_mae}</b></div>` +
+        `<div class="stat">Improvement<b>${m.improvement_pct}%</b></div>` +
+        `<div class="stat">Trained on<b>${m.days} days</b></div>` +
+        `<span class="badge ${real ? "good" : "neutral"}">${real ? "Model beats the baseline" : "Baseline used: model did not beat it"}</span>`;
+    drawML(ml);
+}
+async function loadML(q, first) {
+    const my = ++mlSeq;  // ignore stale answers if the city changes
+    if (first) {
+        $("mlWrap").hidden = true; $("mlBody").hidden = false;
+        $("mlBody").textContent = "Training a model for this city on its last 60 days of data. The first time takes a few seconds…";
+    }
+    try {
+        const ml = await getJSON("/api/ml-forecast" + q);
+        if (my === mlSeq) renderML(ml);
+    } catch (e) {
+        if (my === mlSeq) { $("mlWrap").hidden = true; $("mlBody").hidden = false; $("mlBody").textContent = "Prediction unavailable: " + e.message; }
+    }
+}
+
+/* ---------- live loop ---------- */
+async function refresh(initial) {
+    if (!city || busy) return;
+    busy = true;
+    if (initial) showStatus("Fetching live data for " + city + "…");
+    try {
+        const q = qs();
+        const cur = await getJSON("/api/aqi" + q);
+        renderCurrent(cur, initial);
+        showError(""); showStatus("");
+        saveCity(cur);
+        if (initial || ticks % EXTRAS_EVERY === 0) { loadForecast(q, cur); loadHistory(q); loadML(q, initial); }
+        ticks++;
+    } catch (e) {
+        showStatus(""); showError(e.message);
+    } finally {
+        busy = false;
+        nextAt = Date.now() + POLL_SECONDS * 1000;
+    }
+}
+function search(name) {
+    name = (name || "").trim();
+    if (!name) return;
+    city = name; ticks = 0; shown = 0; $("city").value = name; showError("");
+    refresh(true);
+}
+
+setInterval(() => {
+    $("clock").textContent = "Time: " + new Date().toLocaleTimeString([], {hour: "numeric", minute: "2-digit", second: "2-digit"});
+    if (!city) return;
+    const s = Math.max(0, Math.round((nextAt - Date.now()) / 1000));
+    $("countdown").textContent = busy ? "Updating…" : "Next refresh in " + s + "s";
+    const f = $("fresh");
+    if (f && fetchedAt) f.textContent = "refreshed " + ago(fetchedAt);
+    if (s === 0 && !busy && !document.hidden) refresh(false);
+}, 1000);
+
+$("searchForm").addEventListener("submit", e => { e.preventDefault(); search($("city").value); });
+$("range").addEventListener("change", () => { if (city) loadHistory(qs()); });
+
+buildGauge();
+buildTiles();
+renderCities(null);
+try {
+    const last = localStorage.getItem("aq_last");
+    if (last) search(last); else $("city").focus();
+} catch (e) { $("city").focus(); }
+</script>
 </body>
 </html>

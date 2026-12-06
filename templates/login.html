@@ -1,21 +1,63 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-    <title>Login - Air Quality System</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#070b16">
+    <title>Login · Air Quality Intelligence</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-<div class="container">
-    <h2>Login</h2>
-    <form method="post">
-        <input type="text" name="username" placeholder="Username" required><br>
-        <input type="password" name="password" placeholder="Password" required><br>
-        <button type="submit">Login</button>
-    </form>
-    {% if message %}
-    <p class="error">{{ message }}</p>
-    {% endif %}
-    <p>Don't have an account? <a href="{{ url_for('signup') }}">Sign up</a></p>
+<div class="orbs"><span></span><span></span><span></span></div>
+<div class="auth">
+    <section class="auth-art">
+        <div class="brand"><span class="logo"></span> AirIQ <em>Intelligence</em></div>
+        <h1>Breathe smarter with <span>live air quality</span></h1>
+        <p>Track AQI in real time, understand every pollutant and see what the next hours will look like.</p>
+        <ul class="feat">
+            <li>Live AQI refreshed every minute</li>
+            <li>India CPCB standard calculation</li>
+            <li>AI forecast of PM2.5 six hours ahead</li>
+        </ul>
+    </section>
+
+    <section class="auth-panel">
+        <div class="glass auth-card">
+            <a class="back" href="{{ url_for('index') }}">← Back to dashboard</a>
+            <h2>Welcome back</h2>
+            <p class="lead">Log in to continue to your dashboard.</p>
+            {% if message %}<div class="alert" role="alert">{{ message }}</div>{% endif %}
+            <form method="post" id="form">
+                <div class="field">
+                    <label for="username">Username</label>
+                    <input id="username" type="text" name="username" placeholder="Your username" autocomplete="username" required autofocus>
+                </div>
+                <div class="field">
+                    <label for="password">Password</label>
+                    <input id="password" type="password" name="password" placeholder="Your password" autocomplete="current-password" required>
+                    <button type="button" class="toggle" id="toggle">Show</button>
+                </div>
+                <button class="btn" type="submit" id="submit">Log in</button>
+            </form>
+            <p class="switch">New here? <a href="{{ url_for('signup') }}">Create an account</a></p>
+        </div>
+    </section>
 </div>
+
+<script>
+const pw = document.getElementById("password"), tg = document.getElementById("toggle");
+tg.addEventListener("click", () => {
+    const show = pw.type === "password";
+    pw.type = show ? "text" : "password";
+    tg.textContent = show ? "Hide" : "Show";
+});
+document.getElementById("form").addEventListener("submit", () => {
+    const b = document.getElementById("submit");
+    b.disabled = true; b.textContent = "Signing in…";
+});
+</script>
 </body>
 </html>
